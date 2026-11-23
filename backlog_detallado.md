@@ -2070,7 +2070,7 @@ REC-11  Portal externo + email (resolver D-08/D-11/D-12)
 |---|---|---|---|
 | DET-01.1 | Domain + tests (`UpdateProfile`) | — | Pendiente |
 | DET-01.2 | Infrastructure + tests (repo users) | DET-01.1 | Completo |
-| DET-01.3 | Application + tests (use cases tenant) | DET-01.2 | Pendiente |
+| DET-01.3 | Application + tests (use cases tenant) | DET-01.2 | Completo |
 | DET-01.4 | Api + tests (`RecruitersController`) | DET-01.3 | Pendiente |
 | DET-01.5 | Api/Application SuperAdmin (`/api/v1/users`) + tests | DET-01.2 | Pendiente |
 | DET-01.6 | Operativa “Olvidé mi contraseña” (ahora) y backlog futuro | DET-01.4, DET-01.5 | Pendiente |
@@ -2247,10 +2247,12 @@ REC-11  Portal externo + email (resolver D-08/D-11/D-12)
 | A23 | Sin tenant | `UnauthorizedAccessException`. |
 
 ### Criterios de aceptación
-- [ ] A1–A23 verdes. `Role`/`TenantId` nunca desde DTO.
-- [ ] Duplicado email global (409) en create y update (excluye self). Aislamiento tenant+rol (404).
-- [ ] Password siempre hasheada; `Invalidate` en create/update/activate/deactivate.
-- [ ] Activate/Deactivate idempotentes. `ValidateAsync(dto, ct)` con `CancellationToken`.
+- [x] A1–A23 verdes. `Role`/`TenantId` nunca desde DTO.
+- [x] Duplicado email global (409) en create y update (excluye self). Aislamiento tenant+rol (404).
+- [x] Password siempre hasheada; `Invalidate` en create/update/activate/deactivate.
+- [x] Activate/Deactivate idempotentes. `ValidateAsync(dto, ct)` con `CancellationToken`.
+
+**Evidencia:** `dotnet build Tests/MateHR.Tests.csproj` (0 errores), `dotnet test Tests/MateHR.Tests.csproj --filter "FullyQualifiedName~Users.Recruiters"` (41/41 verdes) y suite completa (524 superadas, 2 omitidas).
 
 ### Trampas
 - Verificar siempre `TenantId` y `Role==Recruiter` tras `GetByIdAsync` (repo no filtra tenant).
