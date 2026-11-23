@@ -119,6 +119,18 @@ namespace MateHR.Domain.Users.Entities
             return IsActive;
         }
 
+        public void UpdateProfile(string firstName, string lastName, string email)
+        {
+            FirstName = ValidateName(firstName, FirstNameMaxLength, nameof(firstName));
+            LastName = ValidateName(lastName, LastNameMaxLength, nameof(lastName));
+            var normalizedEmail = ValidateEmail(email);
+            if (normalizedEmail != Email)
+            {
+                Email = normalizedEmail;
+                SecurityStamp = Guid.NewGuid();
+            }
+            UpdatedAt = DateTimeOffset.UtcNow;
+        }
         private static string ValidateName(string value, int maxLength, string paramName)
         {
             if (string.IsNullOrWhiteSpace(value))
@@ -182,5 +194,6 @@ namespace MateHR.Domain.Users.Entities
                 throw new ArgumentOutOfRangeException(nameof(value), value, "El valor no es un valor valido.");
             }
         }
+        
     }
 }
