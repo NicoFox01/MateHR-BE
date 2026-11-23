@@ -2069,7 +2069,7 @@ REC-11  Portal externo + email (resolver D-08/D-11/D-12)
 | ID | Capa | Depende de | Estado |
 |---|---|---|---|
 | DET-01.1 | Domain + tests (`UpdateProfile`) | — | Pendiente |
-| DET-01.2 | Infrastructure + tests (repo users) | DET-01.1 | Pendiente |
+| DET-01.2 | Infrastructure + tests (repo users) | DET-01.1 | Completo |
 | DET-01.3 | Application + tests (use cases tenant) | DET-01.2 | Pendiente |
 | DET-01.4 | Api + tests (`RecruitersController`) | DET-01.3 | Pendiente |
 | DET-01.5 | Api/Application SuperAdmin (`/api/v1/users`) + tests | DET-01.2 | Pendiente |
@@ -2167,9 +2167,11 @@ REC-11  Portal externo + email (resolver D-08/D-11/D-12)
 | I8 | Datos en tenant A | `GetByTenantAndRolePagedAsync(B, Recruiter, ...)` | no devuelve datos de A. |
 
 ### Criterios de aceptación
-- [ ] Firmas agregadas e implementadas; compila el resto (métodos existentes intactos).
-- [ ] `ExistsByEmailAsync(excludeUserId)` correcto y normalizado.
-- [ ] Paginado filtra por tenant+rol, respeta `includeInactive`, búsqueda y total.
+- [x] Firmas agregadas e implementadas; compila el resto (métodos existentes intactos).
+- [x] `ExistsByEmailAsync(excludeUserId)` correcto y normalizado.
+- [x] Paginado filtra por tenant+rol, respeta `includeInactive`, búsqueda y total.
+
+**Evidencia:** `dotnet build Tests/MateHR.Tests.csproj` (0 errores) y `dotnet test Tests/MateHR.Tests.csproj --filter "FullyQualifiedName~UserRepositoryTests"` (20/20 verdes). Suite completa: 482 superadas, 2 omitidas.
 
 ### Trampas
 - `GetByIdAsync` no filtra por tenant: el aislamiento es responsabilidad de Application.
