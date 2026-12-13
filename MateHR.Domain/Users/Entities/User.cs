@@ -113,23 +113,27 @@ namespace MateHR.Domain.Users.Entities
             SecurityStamp = Guid.NewGuid();
             UpdatedAt = moment;
         }
-
-        public bool CanAuthenticate()
-        {
-            return IsActive;
-        }
-
         public void UpdateProfile(string firstName, string lastName, string email)
         {
-            FirstName = ValidateName(firstName, FirstNameMaxLength, nameof(firstName));
-            LastName = ValidateName(lastName, LastNameMaxLength, nameof(lastName));
+            var validFirstName = ValidateName(firstName, FirstNameMaxLength, nameof(firstName));
+            var validLastName = ValidateName(lastName, LastNameMaxLength, nameof(lastName));
             var normalizedEmail = ValidateEmail(email);
+
+            FirstName = validFirstName;
+            LastName = validLastName;
+
             if (normalizedEmail != Email)
             {
                 Email = normalizedEmail;
                 SecurityStamp = Guid.NewGuid();
             }
+
             UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        public bool CanAuthenticate()
+        {
+            return IsActive;
         }
         private static string ValidateName(string value, int maxLength, string paramName)
         {

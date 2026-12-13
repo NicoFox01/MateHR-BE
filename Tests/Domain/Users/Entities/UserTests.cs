@@ -1,4 +1,5 @@
 using FluentAssertions;
+using MateHR.Domain.Tenants.Entities;
 using MateHR.Domain.Users.Entities;
 using MateHR.Domain.Users.Enums;
 
@@ -408,6 +409,115 @@ namespace MateHR.Domain.Tests.Users.Entities
             user.SecurityStamp.Should().Be(securityStamp);
             user.UpdatedAt.Should().Be(updatedAt);
             user.PasswordHash.Should().Be(passwordHash);
+        }
+        [Fact]
+        public void UpdateProfile_WithInvalidLastName_DoesNotChangeFirstName()
+        {
+            var user = CreateUser(firstName: "Juan", lastName: "Gomez", email: "juan@mail.com");
+            var previousFirstName = user.FirstName;
+            var previousLastName = user.LastName;
+            var previousEmail = user.Email;
+            var previousStamp = user.SecurityStamp;
+            var previousUpdatedAt = user.UpdatedAt;
+            var previousPasswordHash = user.PasswordHash;
+
+            Action act = () => user.UpdateProfile("María", "", "maria@mail.com");
+
+            act.Should().Throw<ArgumentException>().WithParameterName("lastName");
+            AssertProfileUnchanged(user, previousFirstName, previousLastName, previousEmail,
+                previousStamp, previousUpdatedAt, previousPasswordHash);
+        }
+        [Fact]
+        public void UpdateProfile_WithTooLongLastName_DoesNotChangeFirstName()
+        {
+            var user = CreateUser(firstName: "Juan", lastName: "Gomez", email: "juan@mail.com");
+            var previousFirstName = user.FirstName;
+            var previousLastName = user.LastName;
+            var previousEmail = user.Email;
+            var previousStamp = user.SecurityStamp;
+            var previousUpdatedAt = user.UpdatedAt;
+            var previousPasswordHash = user.PasswordHash;
+            var lastNameTooLong = new string('A', User.LastNameMaxLength + 1);
+            Action act = () => user.UpdateProfile("María", lastNameTooLong, "maria@mail.com");
+            act.Should().Throw<ArgumentException>().WithParameterName("lastName");
+            AssertProfileUnchanged(user, previousFirstName, previousLastName, previousEmail,
+                previousStamp, previousUpdatedAt, previousPasswordHash);
+        }
+        [Fact]
+        public void UpdateProfile_WithInvalidEmail_DoesNotChangeNames()
+        {
+            var user = CreateUser(firstName: "Juan", lastName: "Gomez", email: "juan@mail.com");
+            var previousFirstName = user.FirstName;
+            var previousLastName = user.LastName;
+            var previousEmail = user.Email;
+            var previousStamp = user.SecurityStamp;
+            var previousUpdatedAt = user.UpdatedAt;
+            var previousPasswordHash = user.PasswordHash;
+            Action act = () => user.UpdateProfile("María", "Pérez", "invalid-email");
+            act.Should().Throw<ArgumentException>().WithParameterName("email");
+            AssertProfileUnchanged(user, previousFirstName, previousLastName, previousEmail,
+                previousStamp, previousUpdatedAt, previousPasswordHash);
+        }
+        [Fact]
+        public void UpdateProfile_WithEmptyEmail_DoesNotChangeNames()
+        {
+            var user = CreateUser(firstName: "Juan", lastName: "Gomez", email: "juan@mail.com");
+            var previousFirstName = user.FirstName;
+            var previousLastName = user.LastName;
+            var previousEmail = user.Email;
+            var previousStamp = user.SecurityStamp;
+            var previousUpdatedAt = user.UpdatedAt;
+            var previousPasswordHash = user.PasswordHash;
+            Action act = () => user.UpdateProfile("María", "Gómez", "   ");
+            act.Should().Throw<ArgumentException>().WithParameterName("email");
+            AssertProfileUnchanged(user, previousFirstName, previousLastName, previousEmail,
+                previousStamp, previousUpdatedAt, previousPasswordHash);
+        }
+        [Fact]
+        public void UpdateProfile_WithTooLongEmail_DoesNotChangeNames()
+        {
+            var user = CreateUser(firstName: "Juan", lastName: "Gomez", email: "juan@mail.com");
+            var previousFirstName = user.FirstName;
+            var previousLastName = user.LastName;
+            var previousEmail = user.Email;
+            var previousStamp = user.SecurityStamp;
+            var previousUpdatedAt = user.UpdatedAt;
+            var previousPasswordHash = user.PasswordHash;
+            var emailTooLong = new string('A', User.EmailMaxLength + 1);
+            Action act = () => user.UpdateProfile("María", "Pérez", emailTooLong);
+            act.Should().Throw<ArgumentException>().WithParameterName("email");
+            AssertProfileUnchanged(user, previousFirstName, previousLastName, previousEmail,
+                previousStamp, previousUpdatedAt, previousPasswordHash);
+        }
+        [Fact]
+        public void UpdateProfile_WithInvalidFirstName_DoesNotChangeLastNameNorEmail()
+        {
+            var user = CreateUser(firstName: "Juan", lastName: "Gomez", email: "juan@mail.com");
+            var previousFirstName = user.FirstName;
+            var previousLastName = user.LastName;
+            var previousEmail = user.Email;
+            var previousStamp = user.SecurityStamp;
+            var previousUpdatedAt = user.UpdatedAt;
+            var previousPasswordHash = user.PasswordHash;
+            Action act = () => user.UpdateProfile("   ", "Gómez", "maria@mail.com");
+            act.Should().Throw<ArgumentException>().WithParameterName("firstName");
+            AssertProfileUnchanged(user, previousFirstName, previousLastName, previousEmail,
+                previousStamp, previousUpdatedAt, previousPasswordHash);
+        }
+        [Fact]
+        public void UpdateProfile_WithValidData_TrimsNames()
+        {
+            var user = CreateUser(firstName: "Juan", lastName: "Gomez", email: "juan@mail.com");
+            var previousFirstName = user.FirstName;
+            var previousLastName = user.LastName;
+            var previousEmail = user.Email;
+            var previousStamp = user.SecurityStamp;
+            var previousUpdatedAt = user.UpdatedAt;
+            var previousPasswordHash = user.PasswordHash;
+            user.UpdateProfile(" María ", " Pérez ", "maria@mail.com");
+            user.FirstName.Should().Be("María");
+            user.LastName.Should().Be("Pérez");
+            user.Email.Should().Be("maria@mail.com");
         }
     }
 }
