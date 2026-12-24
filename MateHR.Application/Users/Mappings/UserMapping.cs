@@ -1,5 +1,6 @@
 using AutoMapper;
 using MateHR.Application.Users.DTOs;
+using MateHR.Domain.Common;
 using MateHR.Domain.Users.Entities;
 
 namespace MateHR.Application.Users.Mappings
@@ -9,6 +10,7 @@ namespace MateHR.Application.Users.Mappings
         public UserMapping()
         {
             CreateMap<User, UserResponse>();
+            CreateMap<PagedResult<User>, PagedResult<UserResponse>>();
         }
     }
 }

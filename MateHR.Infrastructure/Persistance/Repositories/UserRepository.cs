@@ -79,5 +79,32 @@ namespace MateHR.Infrastructure.Persistance.Repositories
             await _context.SaveChangesAsync(cancellationToken);
             return user;
         }
+
+        public async Task<bool> ExistsByEmailAsync(string email, Guid excludeUserId, CancellationToken cancellationToken = default)
+        {
+            var normalized = email.Trim().ToLowerInvariant();
+            return await _context.Users.AsNoTracking().AnyAsync(u => u.Email == normalized && u.Id != excludeUserId, cancellationToken);
+        }
+
+        public async Task<(IReadOnlyList<User> Items, int TotalCount)> GetByTenantAndRolePagedAsync(Guid tenantId, UserRole role, string? search, bool includeInactive, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+        {
+            var query = _context.Users.AsNoTracking().Where(u => u.TenantId == tenantId && u.Role == role);
+            if (!includeInactive)
+            {
+                query = query.Where(u => u.IsActive);
+            }
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var normalizedSearch = search.Trim().ToLowerInvariant();
+                query = query.Where(u => u.FirstName.ToLower().Contains(normalizedSearch) || u.LastName.ToLower().Contains(normalizedSearch) || u.Email.ToLower().Contains(normalizedSearch));
+            }
+            var count = await query.CountAsync(cancellationToken);
+            query = query
+                .OrderBy(u => u.LastName)
+                .ThenBy(u => u.FirstName)
+                .ThenBy(u => u.Id);
+            var items = await query.Skip((pageNumber - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
+            return (Items: items, TotalCount: count);
+        }
     }
 }

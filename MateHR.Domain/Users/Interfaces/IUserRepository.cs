@@ -11,5 +11,7 @@ namespace MateHR.Domain.Users.Interfaces
         Task<bool> ExistsByEmailAsync(string email, CancellationToken cancellationToken = default);
         Task<User> CreateUserAsync(User user, CancellationToken cancellationToken = default);
         Task<User> UpdateUserAsync(User user, CancellationToken cancellationToken = default);
+        Task<bool> ExistsByEmailAsync(string email, Guid excludeUserId, CancellationToken cancellationToken = default);
+        Task<(IReadOnlyList<User> Items, int TotalCount)> GetByTenantAndRolePagedAsync(Guid tenantId, UserRole role, string? search, bool includeInactive, int pageNumber, int pageSize, CancellationToken cancellationToken = default);
     }
 }

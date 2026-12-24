@@ -2039,3 +2039,364 @@ REC-11  Portal externo + email (resolver D-08/D-11/D-12)
 
 
 
+
+---
+
+# DET-01 · Gestión de Recruiters (tenant) + Admin/SuperAdmin
+
+**Tipo:** Épica.
+**US:** Como TenantAdmin quiero crear y gestionar los usuarios Recruiter de mi tenant para operar el módulo de selección; como Recruiter quiero ver el listado y actualizar mis propios datos; como SuperAdmin quiero ver y activar/desactivar Admins y Recruiters por tenant.
+**Estado:** Pendiente.
+**Depende de:** módulo Users/Auth existente (`User`, `UserRole`, `IUserRepository`, `IPasswordHasher`, `IUserSecurityStampValidator`, `ITenantContext`, `UsersController`/`AuthController`).
+**Alcance:** gestión de usuarios con `UserRole.Recruiter` reutilizando la entidad/tabla/repositorio existente de `User` (sin crear entidad ni migración nueva). CRUD tenant-scoped, activación/desactivación (soft delete), edición de perfil/email/contraseña y administración global por SuperAdmin.
+**Fuera de alcance:** gestión de `Employee` (tarjeta futura), hard delete, notificación automática al “superior”, flag “forzar cambio de contraseña en próximo login”, autoservicio “olvidé mi contraseña” por token/email.
+
+## Decisiones cerradas
+
+- **Rol gestionado:** `Recruiter` (`MateHR.Domain/Users/Enums/UserRole.cs`). `Employee` queda para después.
+- **Tenant-scoped (opción A):** `api/v1/recruitment/recruiters`, tenant resuelto por `ITenantContext.CurrentTenantId`; scope obligatorio `user.TenantId == tenant && user.Role == Recruiter`.
+- **Permisos tenant:** **TenantAdmin** → crear, activar/desactivar, ver y actualizar cualquier recruiter del tenant. **Recruiter** → ver listado/detalle y **actualizar solo sus propios datos** (no crea, no activa/desactiva, no edita a otros).
+- **SuperAdmin (global, `/api/v1/users`):** ve y activa/desactiva **Admins y Recruiters** por tenant (base para gestión y futuro bloqueo por impago). No opera sobre otros `SuperAdmin`.
+- **Campos editables (PUT):** `FirstName`, `LastName`, `Email`, `Password` opcional (si se informa, se valida y se cambia).
+- **Email:** editable; unicidad **global** excluyendo al propio usuario; si el email normalizado cambia → rotar `SecurityStamp` e invalidar cache (`IUserSecurityStampValidator.Invalidate(id)`) para cerrar sesiones.
+- **Contraseña:** se recibe en texto plano, se valida (8–128), se hashea con `IPasswordHasher` y se aplica con `User.ChangePassword(hash)` (rota stamp). Nunca exponer `PasswordHash`/`SecurityStamp`.
+- **Estado:** sin hard delete; `activate/deactivate` **idempotente** (200 aunque ya esté en ese estado). Revocar sesiones al cambiar estado (invalidar stamp).
+- **“Olvidé mi contraseña” (ahora):** flujo asistido — el Recruiter avisa al TenantAdmin (o el Admin al SuperAdmin) y este resetea la contraseña vía `PUT` (nuevo valor temporal/definitivo); el reset rota/invalida stamp y cierra sesiones activas. No hay flag “forzar cambio” ni tokens/email de autoservicio (ver DET-01.6).
+- **Sin migración ni entidad/tabla nueva.** Reutilizar `User`, `IUserRepository`/`UserRepository`, `UserResponse`, mappings/DI de Users y políticas/auth existentes.
+
+## Subtareas
+
+| ID | Capa | Depende de | Estado |
+|---|---|---|---|
+| DET-01.1 | Domain + tests (`UpdateProfile`) | — | Pendiente |
+| DET-01.2 | Infrastructure + tests (repo users) | DET-01.1 | Completo |
+| DET-01.3 | Application + tests (use cases tenant) | DET-01.2 | Completo |
+| DET-01.4 | Api + tests (`RecruitersController`) | DET-01.3 | Pendiente |
+| DET-01.5 | Api/Application SuperAdmin (`/api/v1/users`) + tests | DET-01.2 | Pendiente |
+| DET-01.6 | Operativa “Olvidé mi contraseña” (ahora) y backlog futuro | DET-01.4, DET-01.5 | Pendiente |
+
+**Criterios de aceptación de la épica**
+- [ ] Se pueden crear, listar, ver, actualizar y activar/desactivar recruiters dentro del tenant (sin entidad/migración nueva).
+- [ ] `Role=Recruiter` y `TenantId` se fijan en servidor; nunca se aceptan del body en endpoints tenant-scoped.
+- [ ] Recruiter solo puede actualizar sus propios datos (403 si edita a otro); TenantAdmin gestiona cualquier recruiter del tenant.
+- [ ] Email único global (409) con exclusión de self en update; cambio de email/contraseña/estado rota e invalida `SecurityStamp`.
+- [ ] Activate/Deactivate idempotentes; sin hard delete; `PasswordHash/SecurityStamp` nunca expuestos.
+- [ ] SuperAdmin puede ver y activar/desactivar Admins y Recruiters por tenant, sin operar sobre otros SuperAdmin.
+- [ ] Tests de DET-01.1 a DET-01.5 en verde (TDD).
+
+---
+
+## DET-01.1 — Domain: `UpdateProfile` en `User` + tests
+
+**US:** Como usuario (recruiter/admin) quiero actualizar mis datos de perfil con validación y, si cambia mi email, invalidar mis sesiones.
+**Depende de:** —.
+
+### Guía técnica
+- **Archivo:** `MateHR.Domain/Users/Entities/User.cs` (clase `public class User`).
+  - **Agregar método** `public void UpdateProfile(string firstName, string lastName, string email)`:
+    1. `FirstName = ValidateName(firstName, FirstNameMaxLength, nameof(firstName));`
+    2. `LastName = ValidateName(lastName, LastNameMaxLength, nameof(lastName));`
+    3. `var normalizedEmail = ValidateEmail(email);` (helper existente: trim + lower + longitud + formato).
+    4. `if (normalizedEmail != Email) { Email = normalizedEmail; SecurityStamp = Guid.NewGuid(); }`
+    5. `UpdatedAt = DateTimeOffset.UtcNow;`
+  - **No modificar:** constructor, `ChangePassword` (recibe hash, valida, rota `SecurityStamp`, setea `UpdatedAt`), `Activate/Deactivate`, `RecordLogin`, propiedades ni reglas de rol/tenant.
+  - No altera `Role`, `TenantId`, `IsActive`, `Id`, `CreatedAt`, `PasswordHash`, `LastLoginAt`.
+
+### Plan TDD
+1. Agregar casos D1–D6 en `UserTests` y verlos fallar (rojo por lógica/compilación controlada).
+2. Implementar `UpdateProfile`.
+3. Verdes y refactor si aplica.
+
+### Casos de prueba — `Tests/Domain/Users/Entities/UserTests.cs`
+
+| # | Datos | Acción | Resultado esperado |
+|---|---|---|---|
+| D1 | Usuario válido; first `"  Ana  "`, last `"  Pérez  "`, email `"  ANA@MAIL.COM  "` (distinto al actual) | `UpdateProfile` | `FirstName=="Ana"`, `LastName=="Pérez"`, `Email=="ana@mail.com"`; `SecurityStamp` **cambia**; `UpdatedAt` se actualiza; no cambian `Id/TenantId/Role/IsActive/CreatedAt/PasswordHash/LastLoginAt`. |
+| D2 | Email nuevo distinto (normalizado) al actual | `UpdateProfile` | `Email` actualizado y `SecurityStamp` distinto al anterior. |
+| D3 | Email “igual” al actual pero con mayúsculas/espacios (ej. actual `ana@mail.com`, input `"  ANA@MAIL.COM "`) | `UpdateProfile` | `Email` queda normalizado igual, `SecurityStamp` **no cambia**. |
+| D4 | `firstName` vacío/whitespace o longitud > `FirstNameMaxLength` | `UpdateProfile` | `ArgumentException`; estado anterior conservado. |
+| D5 | `lastName` vacío/whitespace o longitud > `LastNameMaxLength` | `UpdateProfile` | `ArgumentException`; estado conservado. |
+| D6 | `email` vacío/whitespace, formato inválido o longitud > `EmailMaxLength` | `UpdateProfile` | `ArgumentException`; estado conservado. |
+
+### Criterios de aceptación
+- [ ] D1–D6 verdes.
+- [ ] `SecurityStamp` rota solo cuando cambia el email normalizado.
+- [ ] Sin dependencias de EF/Application; no se altera `ChangePassword/Activate/Deactivate`.
+
+### Trampas
+- Comparar contra el email ya normalizado almacenado. Usar `DateTimeOffset.UtcNow` para `UpdatedAt`.
+
+---
+
+## DET-01.2 — Infrastructure: repositorio de usuarios + tests
+
+**US:** Como sistema quiero consultar recruiters por tenant con paginación/búsqueda y validar unicidad de email excluyendo al propio usuario al editar.
+**Depende de:** DET-01.1 (conceptualmente; puede desarrollarse en paralelo de dominio, pero integrar en orden).
+
+### Guía técnica
+- **`MateHR.Domain/Users/Interfaces/IUserRepository.cs`** (agregar firmas sin romper las existentes):
+  - `Task<bool> ExistsByEmailAsync(string email, Guid excludeUserId, CancellationToken cancellationToken = default);`
+  - `Task<(IReadOnlyList<User> Items, int TotalCount)> GetByTenantAndRolePagedAsync(Guid tenantId, UserRole role, string? search, bool includeInactive, int pageNumber, int pageSize, CancellationToken cancellationToken = default);`
+- **`MateHR.Infrastructure/Persistance/Repositories/UserRepository.cs`**:
+  - **`ExistsByEmailAsync(email, excludeUserId, ct)`** (nuevo): normalizar `email.Trim().ToLowerInvariant()` y `return _context.Users.AsNoTracking().AnyAsync(u => u.Email == normalized && u.Id != excludeUserId, ct);`
+  - **`GetByTenantAndRolePagedAsync(tenantId, role, search, includeInactive, pageNumber, pageSize, ct)`** (nuevo):
+    1. Query base: `_context.Users.AsNoTracking().Where(u => u.TenantId == tenantId && u.Role == role)`.
+    2. Si `!includeInactive` → `.Where(u => u.IsActive)`.
+    3. Si `!string.IsNullOrWhiteSpace(search)`: normalizar `s = search.Trim().ToLower()` y filtrar por coincidencia en email/nombre/apellido (contains, compatible con EF/InMemory).
+    4. `totalCount = await query.CountAsync(ct)`.
+    5. Orden estable: `.OrderBy(u => u.LastName).ThenBy(u => u.FirstName).ThenBy(u => u.Id)`.
+    6. Paginado `.Skip((pageNumber - 1) * pageSize).Take(pageSize).ToListAsync(ct)` → `return (items, totalCount)`.
+  - **Mantener sin cambio:** `GetByIdAsync` (lanza `KeyNotFoundException`, sin filtro tenant), `GetByEmailAsync`, `ExistsByEmailAsync(email)`, `GetUsersAsync`, `CreateUserAsync`, `UpdateUserAsync`.
+
+### Plan TDD
+1. Escribir casos I1–I8 y verlos fallar.
+2. Implementar métodos nuevos y ajustar interfaz.
+3. Verdes.
+
+### Casos de prueba — `Tests/Infrastructure/Persistance/Repositories/UserRepositoryTests.cs` (crear o extender)
+
+| # | Datos | Acción | Resultado esperado |
+|---|---|---|---|
+| I1 | Usuario con email `a@b.com` | `ExistsByEmailAsync("  A@B.COM  ", Guid.NewGuid())` | `true`. |
+| I2 | Mismo usuario (id X, email `a@b.com`) | `ExistsByEmailAsync("a@b.com", X)` | `false` (se excluye a sí mismo). |
+| I3 | Email no existente | `ExistsByEmailAsync("x@y.com", any)` | `false`. |
+| I4 | Tenant A: 3 Recruiters (2 activos, 1 inactivo), 1 Admin en A, 1 Recruiter en Tenant B | `GetByTenantAndRolePagedAsync(A, Recruiter, null, false, 1, 10)` | 2 items, `TotalCount==2`, solo activos, solo rol Recruiter y tenant A. |
+| I5 | Mismos datos | `GetByTenantAndRolePagedAsync(A, Recruiter, null, true, 1, 10)` | 3 items, `TotalCount==3`. |
+| I6 | 25 recruiters en A | `GetByTenantAndRolePagedAsync(A, Recruiter, null, false, 2, 10)` | 10 items, `TotalCount==25` (página 2). |
+| I7 | Recruiters “Ana Pérez (ana@x)”, “Juan Gómez (juan@x)” | `search="ana"` / `"PÉREZ"` / `"juan@x"` | filtra coincidencias esperadas (nombre/apellido/email). |
+| I8 | Datos en tenant A | `GetByTenantAndRolePagedAsync(B, Recruiter, ...)` | no devuelve datos de A. |
+
+### Criterios de aceptación
+- [x] Firmas agregadas e implementadas; compila el resto (métodos existentes intactos).
+- [x] `ExistsByEmailAsync(excludeUserId)` correcto y normalizado.
+- [x] Paginado filtra por tenant+rol, respeta `includeInactive`, búsqueda y total.
+
+**Evidencia:** `dotnet build Tests/MateHR.Tests.csproj` (0 errores) y `dotnet test Tests/MateHR.Tests.csproj --filter "FullyQualifiedName~UserRepositoryTests"` (20/20 verdes). Suite completa: 482 superadas, 2 omitidas.
+
+### Trampas
+- `GetByIdAsync` no filtra por tenant: el aislamiento es responsabilidad de Application.
+- Normalizar email/search (trim + lower). Cuidar traducción EF/InMemory para contains.
+
+---
+
+## DET-01.3 — Application: casos de uso Recruiters (tenant-scoped) + tests
+
+**US:** Como TenantAdmin quiero crear/activar/desactivar/ver/actualizar recruiters de mi tenant; como Recruiter quiero ver el listado/detalle y actualizar solo mis datos (self, vía API).
+**Depende de:** DET-01.2.
+
+### Estructura y archivos
+- `MateHR.Application/Users/DTOs/` (o `Users/DTOs/Recruiters/`): `CreateRecruiterDto` (FirstName, LastName, Email, Password; **sin Role/TenantId**), `UpdateRecruiterDto` (FirstName, LastName, Email, `Password?` opcional), `GetRecruitersRequest` (PageNumber=1, PageSize=20, Search?, IncludeInactive=false). Respuesta: reutilizar `UserResponse`.
+- `MateHR.Application/Users/Validators/`: `CreateRecruiterDtoValidator`, `UpdateRecruiterDtoValidator`, `GetRecruitersRequestValidator` (públicos).
+- `MateHR.Application/Users/Interfaces/`: `ICreateRecruiter`, `IUpdateRecruiter`, `IGetRecruiterById`, `IGetRecruiters`, `IActivateRecruiter`, `IDeactivateRecruiter`.
+- `MateHR.Application/Users/Commands/`: `CreateRecruiter`, `UpdateRecruiter`, `ActivateRecruiter`, `DeactivateRecruiter`.
+- `MateHR.Application/Users/Queries/`: `GetRecruiterById`, `GetRecruiters`.
+- DI: registrar en `MateHR.Application/Users/DependencyInjection.cs`. Mappings: `User -> UserResponse` ya existe.
+
+### Guía técnica detallada
+- **Validadores:** Create → nombres/email según `User.*` + EmailAddress, Password requerida 8–128. Update → igual y Password solo si informada (no vacía) 8–128. Paginación → `PageNumber>=1`, `PageSize` 1..100.
+- **`CreateRecruiter`** (deps: `IUserRepository`, `ITenantContext`, `IPasswordHasher`, `IUserSecurityStampValidator`, `IMapper`, `IValidator<CreateRecruiterDto>`): `ValidateAsync(dto,ct)` → `tenantId` o `UnauthorizedAccessException` → email normalizado → `ExistsByEmailAsync(email)` global ⇒ `EmailAlreadyExistsException` → `new User(first,last,email, _hasher.Hash(password), UserRole.Recruiter, tenantId)` (rol/tenant fijados) → `CreateUserAsync` → `_stampValidator.Invalidate(id)` → map `UserResponse`.
+- **`UpdateRecruiter(id,dto)`** (deps: repo, tenant, hasher, stamp, mapper, validator): validar → tenant → `GetByIdAsync` → si `user.TenantId!=tenantId || user.Role!=Recruiter` ⇒ `KeyNotFoundException` → si email cambió `ExistsByEmailAsync(email,id)` ⇒ 409 → `user.UpdateProfile(...)` → si password provista `user.ChangePassword(_hasher.Hash(...))` → `UpdateUserAsync` → `_stampValidator.Invalidate(id)` → map.
+- **`ActivateRecruiter/DeactivateRecruiter(id)`** (deps: repo, tenant, stamp, mapper): tenant → get + check tenant/rol → **idempotente** (chequear `IsActive` antes; no llamar dominio que lanza si ya está en estado) → mutar con `DateTimeOffset.UtcNow` + `UpdateUserAsync` + `Invalidate` → map.
+- **`GetRecruiterById(id)`** (deps: repo, tenant, mapper): tenant → get + check tenant/rol → map (visibilidad de inactivos según decisión consumida en controller/use case).
+- **`GetRecruiters(request)`** (deps: repo, tenant, mapper, validator): validar → tenant → `GetByTenantAndRolePagedAsync(tenantId, Recruiter, request.Search, request.IncludeInactive, request.PageNumber, request.PageSize, ct)` → `PagedResult<UserResponse>`.
+
+### Plan TDD
+1. Escribir casos A1–A23 por use case y ver rojo.
+2. Implementar de a un caso de uso por vez (empezando por Create).
+3. Correr filtro por clase/módulo tras cada paso.
+
+### Casos de prueba — `Tests/Application/Users/Recruiters/` (o `Tests/Application/Users/...`)
+
+**`CreateRecruiterTests`**
+| # | Caso | Resultado |
+|---|---|---|
+| A1 | DTO válido, tenant presente, email no duplicado | Crea `User` `Role==Recruiter`, `TenantId==tenant`, `IsActive==true`, nombres/email normalizados, password hasheada (no texto plano); `CreateUserAsync` 1 vez; `Invalidate(id)`; response mapeado. |
+| A2 | Email duplicado (global) | `EmailAlreadyExistsException`; no crea. |
+| A3 | Tenant nulo en contexto | `UnauthorizedAccessException`; no toca repo. |
+| A4 | DTO inválido (nombre/email/password) | `ValidationException`; no toca repo. |
+
+**`UpdateRecruiterTests`**
+| # | Caso | Resultado |
+|---|---|---|
+| A5 | Recruiter del tenant, datos válidos sin cambiar email ni password | Perfil actualizado, `UpdateUserAsync` 1 vez, `Invalidate`, response actualizado. |
+| A6 | Cambia email a uno libre (excluyendo self) | Email actualizado; stamp rotado; usa `ExistsByEmailAsync(email,id)`; sin 409. |
+| A7 | Email de otro usuario | `EmailAlreadyExistsException`; no persiste. |
+| A8 | `Password` informada (no vacía) | `ChangePassword` con hash (≠ texto plano) además de perfil; persiste e invalida. |
+| A9 | Id inexistente | `KeyNotFoundException`. |
+| A10 | Usuario de otro tenant o `Role != Recruiter` | `KeyNotFoundException` (aislamiento). |
+| A11 | Sin tenant en contexto | `UnauthorizedAccessException`. |
+| A12 | DTO inválido | `ValidationException`. |
+
+**`ActivateDeactivateRecruiterTests`**
+| # | Caso | Resultado |
+|---|---|---|
+| A13 | Inactivo → `Activate` | `IsActive==true`, persiste e invalida, response activo. |
+| A14 | Ya activo → `Activate` | **Idempotente**: response activo, no lanza, sin mutación indebida. |
+| A15 | Activo → `Deactivate` | `IsActive==false`, persiste e invalida. |
+| A16 | Ya inactivo → `Deactivate` | Idempotente. |
+| A17 | Inexistente / otro tenant / no-Recruiter | `KeyNotFoundException`. |
+| A18 | Sin tenant | `UnauthorizedAccessException`. |
+
+**`GetRecruiterTests` / `GetRecruitersTests`**
+| # | Caso | Resultado |
+|---|---|---|
+| A19 | `GetById` recruiter del tenant | `UserResponse` mapeado. |
+| A20 | `GetById` inexistente / otro tenant / rol distinto | `KeyNotFoundException`. |
+| A21 | `GetRecruiters` página 2 tamaño 10, `includeInactive=false`, search | Repo llamado con `(tenantId, Recruiter, search, false, 2, 10)`; `PagedResult` mapeado. |
+| A22 | Paginación inválida (page 0 o size 0/101) | `ValidationException`. |
+| A23 | Sin tenant | `UnauthorizedAccessException`. |
+
+### Criterios de aceptación
+- [x] A1–A23 verdes. `Role`/`TenantId` nunca desde DTO.
+- [x] Duplicado email global (409) en create y update (excluye self). Aislamiento tenant+rol (404).
+- [x] Password siempre hasheada; `Invalidate` en create/update/activate/deactivate.
+- [x] Activate/Deactivate idempotentes. `ValidateAsync(dto, ct)` con `CancellationToken`.
+
+**Evidencia:** `dotnet build Tests/MateHR.Tests.csproj` (0 errores), `dotnet test Tests/MateHR.Tests.csproj --filter "FullyQualifiedName~Users.Recruiters"` (41/41 verdes) y suite completa (524 superadas, 2 omitidas).
+
+### Trampas
+- Verificar siempre `TenantId` y `Role==Recruiter` tras `GetByIdAsync` (repo no filtra tenant).
+- `Activate/Deactivate` de dominio lanzan si ya están en estado: chequear antes.
+
+---
+
+## DET-01.4 — API tenant-scoped: `RecruitersController` + tests
+
+**US:** Como TenantAdmin/Recruiter quiero operar recruiters de mi tenant por API con policies y regla de “self-update”.
+**Depende de:** DET-01.3.
+
+### Guía técnica
+- **Archivo:** `MateHR.Api/Controllers/v1/Recruitment/RecruitersController.cs`
+  - `[ApiController] [Route("api/v1/recruitment/recruiters")] [Produces("application/json")] [Authorize(Policy = AuthPolicies.RequireRecruiter)]` (cubre TenantAdmin y Recruiter).
+  - Ctor: inyectar solo interfaces `ICreateRecruiter`, `IUpdateRecruiter`, `IGetRecruiterById`, `IGetRecruiters`, `IActivateRecruiter`, `IDeactivateRecruiter`. Sin repos/`DbContext`, sin try/catch.
+  - Obtener `currentUserId` desde claim `AuthClaims.UserId` (parse Guid) e `isAdmin = User.IsInRole(AuthPolicies.AdminRole)`.
+  - **Endpoints:**
+    - `GET` → `GetAll([FromQuery] GetRecruitersRequest, ct)`: si `!isAdmin` forzar `IncludeInactive=false`; `Ok(...)`.
+    - `GET {id:guid}` → `GetById(id, ct)`: obtener; si `!isAdmin && !recruiter.IsActive` → `NotFound()`; `Ok(...)`.
+    - `POST` `[Authorize(RequireTenantAdmin)]` → `Create([FromBody] CreateRecruiterDto, ct)`: `CreatedAtAction(nameof(GetById), new { id = created.Id }, created)` (201).
+    - `PUT {id:guid}` → `Update(id, [FromBody] UpdateRecruiterDto, ct)`: si `!isAdmin && id != currentUserId` → `Forbid()` (403); ejecutar y `Ok(...)` (200).
+    - `PATCH {id:guid}/activate` `[Authorize(RequireTenantAdmin)]` → 200.
+    - `PATCH {id:guid}/deactivate` `[Authorize(RequireTenantAdmin)]` → 200.
+- **`Tests/Api/Common/CustomWebApplicationFactory.cs`:** agregar helper para sembrar `User` con `UserRole.Recruiter`, `tenantId`, password hasheada (`IPasswordHasher`) y `isActive` (patrón `SeedArea`/`SeedJobStatus`).
+
+### Plan TDD
+1. Escribir P1–P23 y verlos fallar (401/404 por falta de controller/ruta).
+2. Implementar controller/endpoints mínimos.
+3. Verdes y refactor.
+
+### Casos de prueba — `Tests/Api/Controllers/v1/Recruitment/RecruitersControllerTests.cs`
+Const `RecruitersPath = "/api/v1/recruitment/recruiters"`.
+
+| # | Datos | Acción | Resultado esperado |
+|---|---|---|---|
+| P1 | sin token | `GET /` | 401. |
+| P2 | token `Employee` | `GET /` | 403. |
+| P3 | token `Recruiter` (mismo tenant) | `GET /` | 200. |
+| P4 | token `TenantAdmin` | `GET /` | 200. |
+| P5 | token `Recruiter` | `POST /` body válido | 403. |
+| P6 | token `TenantAdmin` | `POST /` body válido | 201 + `Location` a `.../recruiters/{id}` + body (role Recruiter, tenant, `isActive==true`). |
+| P7 | token `TenantAdmin`, email duplicado | `POST /` | 409. |
+| P8 | token `TenantAdmin`, body inválido | `POST /` | 400 con `errors`. |
+| P9 | token `Recruiter`, `PUT /{propioId}` (nombre/apellido/email/password nueva) | `PUT` | 200 con datos actualizados. |
+| P10 | token `Recruiter`, `PUT /{idDeOtroRecruiter}` | `PUT` | 403. |
+| P11 | token `TenantAdmin`, `PUT /{idDeRecruiterDelTenant}` | `PUT` | 200. |
+| P12 | token `TenantAdmin`, `PUT /{idInexistente}` | `PUT` | 404. |
+| P13 | token `TenantAdmin`, email de otro usuario | `PUT` | 409. |
+| P14 | token `Recruiter` | `PATCH /{id}/activate` | 403. |
+| P15 | token `TenantAdmin`, recruiter existente | `PATCH /{id}/deactivate` | 200, `isActive==false` (repetido → 200 idempotente). |
+| P16 | token `TenantAdmin`, recruiter inactivo | `PATCH /{id}/activate` | 200, `isActive==true`. |
+| P17 | token `TenantAdmin`, id inexistente | `PATCH activate/deactivate` | 404. |
+| P18 | token `Recruiter`, id activo del tenant | `GET /{id}` | 200. |
+| P19 | token `Recruiter`, recruiter inactivo del tenant | `GET /{id}` | 404. |
+| P20 | token `TenantAdmin`, recruiter inactivo | `GET /{id}` | 200. |
+| P21 | token `Recruiter`, `GET /?includeInactive=true` | 200 sin inactivos (flag forzado a false). |
+| P22 | token `TenantAdmin`, `GET /?includeInactive=true` | 200 incluye inactivos. |
+| P23 | id de otro tenant o `Role!=Recruiter` (ej. Admin) | `GET/PUT/PATCH` | 404 (aislamiento). |
+
+### Criterios de aceptación
+- [ ] P1–P23 verdes. `Location` del 201 correcto.
+- [ ] Self-update enforced (Recruiter solo su id; TenantAdmin cualquiera del tenant). Estado/creación solo TenantAdmin.
+- [ ] Controller delgado, sin lógica de negocio ni `DbContext`.
+
+### Trampas
+- `AuthClaims.UserId` faltante/mal formado no debe causar 500. Verificar que Admin (tenant) pasa `RequireRecruiter` y se reconoce como `isAdmin`.
+- `PUT` con password vacía/null no debe cambiar contraseña.
+
+---
+
+## DET-01.5 — SuperAdmin global (`/api/v1/users`) + tests
+
+**US:** Como SuperAdmin quiero ver usuarios por tenant y activar/desactivar (y editar datos básicos, según alcance) Admins y Recruiters, sin operar sobre otros SuperAdmin.
+**Depende de:** DET-01.2 (y reutiliza/stabiliza tras DET-01.3).
+
+### Guía técnica
+- **`MateHR.Api/Controllers/v1/UsersController.cs`** (`[RequireSuperAdmin]`, `api/v1/users`):
+  - Agregar `GET {id:guid}` → 200/404 (`UserResponse`).
+  - Agregar `PUT {id:guid}` (recomendado) con `UpdateUserRequest` (perfil/email/password opcional) → 200/400/404/409.
+  - Mantener `GET` lista, `POST`, `PATCH {id}/status` (`ChangeUserStatus`).
+  - **Regla de protección:** no permitir operar (editar/estado) sobre targets `Role==SuperAdmin`.
+- **Application (global, `MateHR.Application/Users/`)**:
+  - `IGetUserById`/`GetUserById`; `IUpdateUser`/`UpdateUser` (validar → get → rechazar target SuperAdmin → si email cambió `ExistsByEmailAsync(email,id)` → `UpdateProfile` + `ChangePassword` si password → update + `Invalidate` → map).
+  - Reutilizar `GetUsers`/`ChangeUserStatus` (verificar que opere sobre Admin/Recruiter). Registrar en DI.
+- DTO/validador `UpdateUserRequest` (global) análogo a update con password opcional.
+
+### Plan TDD
+1. Escribir casos S1–S9 (app/api) y ver rojo.
+2. Implementar use cases y endpoints.
+3. Verdes.
+
+### Casos de prueba
+**Application** — `Tests/Application/Users/...`: `UpdateUserTests` (actualiza Admin/Recruiter, 409 dup excl. self, rechaza target SuperAdmin, password opcional hasheada+stamp), `GetUserByIdTests`.
+
+**API** — extender `Tests/Api/Controllers/v1/UsersControllerTests.cs`
+
+| # | Datos | Acción | Resultado esperado |
+|---|---|---|---|
+| S1 | token SuperAdmin | `GET /api/v1/users?tenantId=...&role=Recruiter` | 200, solo Recruiters del tenant. |
+| S2 | token SuperAdmin | `GET /api/v1/users?role=Admin` (o por tenant) | 200, Admins. |
+| S3 | token SuperAdmin, id de Recruiter/Admin | `GET /api/v1/users/{id}` | 200. |
+| S4 | token SuperAdmin, id inexistente | `GET /api/v1/users/{id}` | 404. |
+| S5 | token SuperAdmin, Recruiter activo | `PATCH /api/v1/users/{id}/status` `{isActive:false}` | 200, inactivo (sesión invalidada). |
+| S6 | token SuperAdmin, Admin inactivo | `PATCH status` `{isActive:true}` | 200, activo. |
+| S7 | token SuperAdmin, target Admin/Recruiter | `PUT /api/v1/users/{id}` perfil/email/password | 200 actualizado (409 si email duplicado). |
+| S8 | token SuperAdmin, target SuperAdmin | `PUT/PATCH status` | rechazado (403/400) — proteger SuperAdmin. |
+| S9 | token no-SuperAdmin | cualquier `/api/v1/users` | 401/403. |
+
+### Criterios de aceptación
+- [ ] SuperAdmin lista/consulta por tenant y rol (Admin/Recruiter) y activa/desactiva ambos.
+- [ ] No opera sobre otros SuperAdmin (regla explícita y testeada).
+- [ ] Cambios de estado/perfil/email/password invalidan stamp.
+
+### Trampas
+- No introducir regresiones en endpoints existentes (`POST` hoy crea con `Location /api/v1/auth/me`). Separar claramente gestión global (SuperAdmin) de tenant-scoped (`recruitment/recruiters`).
+
+---
+
+## DET-01.6 — Operativa “Olvidé mi contraseña” (ahora) y backlog futuro
+
+**Ahora (cubierto por DET-01.1–01.5, sin código extra)**
+- Recruiter olvidó contraseña → notifica al **TenantAdmin** → TenantAdmin `PUT /api/v1/recruitment/recruiters/{id}` con nueva `Password` → se hashea, rota stamp e invalida sesiones; Recruiter ingresa y puede cambiarla (self `PUT`).
+- TenantAdmin olvidó contraseña → notifica al **SuperAdmin** → SuperAdmin resetea/reactiva vía `/api/v1/users/{id}`.
+- **Limitación:** sin “forzar cambio en próximo login” ni notificación automática.
+
+**Futuro (tarjetas separadas, no en DET-01)**
+- [ ] Forzar cambio de contraseña: campo `MustChangePassword` (dominio + migración + regla en login/flujo autenticado).
+- [ ] Autoservicio reset: tokens de un solo uso con expiración, `POST /auth/forgot-password` y `POST /auth/reset-password`.
+- [ ] Notificaciones: integrar `IEmailService`/plantillas para avisos de reset/solicitud.
+
+### Criterios de aceptación
+- [ ] El reset asistido (admin/superadmin cambia password) revoca sesiones previas y permite acceso con la nueva.
+- [ ] Quedan registradas las tarjetas futuras de forzado de cambio, autoservicio y notificación.
+
+---
+
+## Checklist de verificación / PR (DET-01)
+- [ ] TDD por subtarea: tests primero → rojo por lógica → implementar → verde.
+- [ ] Filtros de verificación: `--filter "FullyQualifiedName~Recruiter"`, `--filter "FullyQualifiedName~UserTests"`, `--filter "FullyQualifiedName~UsersControllerTests"`, y suite Users relevante (`--logger "console;verbosity=detailed"`).
+- [ ] DI actualizada, mappings válidos (`AssertConfigurationIsValid`), sin lógica EF en Application.
+- [ ] `Role/TenantId` nunca desde el cliente en tenant-scoped; aislamiento tenant+rol (404) y self-update (403) enforced.
+- [ ] `PasswordHash/SecurityStamp` nunca expuestos; stamp invalidado en create/update(email|password)/activate/deactivate/reset.
+- [ ] Sin entidad/migración nueva, sin comentarios innecesarios, evidencia de tests al cerrar.
+
+## Nota aparte (fuera de DET-01)
+- `MateHR.Api/Controllers/v1/Recruitment/AreasController.cs:11` tiene `[Route("api/v1/recruitment/job-statuses")]` (debería ser `api/v1/recruitment/areas`), lo que afecta REC-02.4.

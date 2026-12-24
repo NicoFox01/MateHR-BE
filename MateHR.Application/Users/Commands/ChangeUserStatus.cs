@@ -1,6 +1,7 @@
 using AutoMapper;
 using MateHR.Application.Users.DTOs;
 using MateHR.Application.Users.Interfaces;
+using MateHR.Domain.Users.Enums;
 using MateHR.Domain.Users.Interfaces;
 
 namespace MateHR.Application.Users.Commands
@@ -27,6 +28,10 @@ namespace MateHR.Application.Users.Commands
             CancellationToken cancellationToken = default)
         {
             var user = await _userRepository.GetByIdAsync(userId, cancellationToken);
+            if(UserRole.SuperAdmin.Equals(user.Role))
+            {
+                throw new UnauthorizedAccessException("No se puede modificar a un rol SuperAdmin.");
+            }
             var now = DateTimeOffset.UtcNow;
 
             if (request.IsActive && !user.IsActive)
@@ -40,7 +45,6 @@ namespace MateHR.Application.Users.Commands
 
             var updated = await _userRepository.UpdateUserAsync(user, cancellationToken);
 
-            // Invalida el cache del stamp para que el cambio de estado tenga efecto inmediato.
             _stampValidator.Invalidate(updated.Id);
 
             return _mapper.Map<UserResponse>(updated);

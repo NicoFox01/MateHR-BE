@@ -89,13 +89,18 @@ namespace MateHR.Api.Tests.Common
             UserRole role,
             Guid? tenantId = null,
             string firstName = "Test",
-            string lastName = "User")
+            string lastName = "User",
+            bool isActive = true)
         {
             using var scope = Services.CreateScope();
             var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
 
             var user = new User(firstName, lastName, email, hasher.Hash(password), role, tenantId);
+            if (!isActive)
+            {
+                user.Deactivate(DateTimeOffset.UtcNow);
+            }
             context.Users.Add(user);
             context.SaveChanges();
             return user;

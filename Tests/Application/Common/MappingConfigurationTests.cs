@@ -6,12 +6,15 @@ using MateHR.Application.Recruitment.JobStatuses.DTOs;
 using MateHR.Application.Recruitment.JobStatuses.Mappings;
 using MateHR.Application.Tenants.DTOs;
 using MateHR.Application.Tenants.Mappings;
+using MateHR.Application.Users.DTOs;
 using MateHR.Application.Users.Mappings;
 using MateHR.Domain.Common;
 using MateHR.Domain.Recruitment.Entities;
 using MateHR.Domain.Tenants.Entities;
 using MateHR.Domain.Tenants.Enums;
 using MateHR.Domain.Tenants.ValueObjects;
+using MateHR.Domain.Users.Entities;
+using MateHR.Domain.Users.Enums;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MateHR.Application.Tests.Common
@@ -47,6 +50,27 @@ namespace MateHR.Application.Tests.Common
             Action act = () => configuration.AssertConfigurationIsValid();
 
             act.Should().NotThrow<AutoMapperConfigurationException>();
+        }
+
+        [Fact]
+        public void Map_PagedResultOfUserToPagedResultOfUserResponse_MapsItems()
+        {
+            var mapper = TestMapper.Create();
+            var tenantId = Guid.NewGuid();
+            var items = new List<User>
+            {
+                new("Ana", "Pérez", "ana@x.com", "hash", UserRole.Recruiter, tenantId)
+            };
+            var paged = new PagedResult<User>(items, 1, 20, 1);
+
+            var mapped = mapper.Map<PagedResult<UserResponse>>(paged);
+
+            mapped.Items.Should().ContainSingle();
+            mapped.Items[0].Email.Should().Be("ana@x.com");
+            mapped.Items[0].Role.Should().Be(UserRole.Recruiter);
+            mapped.PageNumber.Should().Be(1);
+            mapped.PageSize.Should().Be(20);
+            mapped.TotalCount.Should().Be(1);
         }
 
         [Fact]
