@@ -1,14 +1,15 @@
 <Solution>
   <Folder Name="/Documentation/">
+    <File Path="operativa-password.md" />
     <File Path="ReadME.md" />
     <File Path="backlog.md" />
     <File Path="AGENTS.md" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Tests/MateHR.Tests.csproj" Id="787f5fa4-a4c6-4d2f-b6ca-c38eaa0a2645" />
   </Folder>
   <Project Path="MateHR.Api/MateHR.Api.csproj" />
   <Project Path="MateHR.Application/MateHR.Application.csproj" />
   <Project Path="MateHR.Domain/MateHR.Domain.csproj" />
   <Project Path="MateHR.Infrastructure/MateHR.Infrastructure.csproj" />
-  <Folder Name="/Tests/">
-    <Project Path="Tests/MateHR.Tests.csproj" Id="787f5fa4-a4c6-4d2f-b6ca-c38eaa0a2645" />
-  </Folder>
 </Solution>
