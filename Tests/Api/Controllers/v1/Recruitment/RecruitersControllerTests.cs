@@ -318,7 +318,6 @@ namespace MateHR.Tests.Api.Controllers.v1.Recruitment
             body.GetProperty("id").GetGuid().Should().Be(activeUser.Id);
             body.GetProperty("email").GetString().Should().Be("np@mail.com");
         }
-
         [Fact]
         public async Task GetById_AsRecruiter_InactiveRecruiter_Returns404()
         {
@@ -330,10 +329,10 @@ namespace MateHR.Tests.Api.Controllers.v1.Recruitment
                                                  myTenant.Id,
                                                  "nicolas",
                                                  "gonzalez",
-                                                 false);
-            inactiveUser.Deactivate(DateTimeOffset.UtcNow);
+                                                 isActive: false);
 
             var response = await client.GetAsync($"{RecruitersPath}/{inactiveUser.Id}");
+
             response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 

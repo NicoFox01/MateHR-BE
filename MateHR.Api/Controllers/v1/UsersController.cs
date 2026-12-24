@@ -15,15 +15,21 @@ namespace MateHR.Api.Controllers.v1
         private readonly ICreateUser _createUser;
         private readonly IGetUsers _getUsers;
         private readonly IChangeUserStatus _changeUserStatus;
+        private readonly IGetUserById _getUserById;
+        private readonly IUpdateUser _updateUser;
 
         public UsersController(
             ICreateUser createUser,
             IGetUsers getUsers,
-            IChangeUserStatus changeUserStatus)
+            IChangeUserStatus changeUserStatus,
+            IUpdateUser updateUser,
+            IGetUserById getUserById)
         {
             _createUser = createUser;
             _getUsers = getUsers;
             _changeUserStatus = changeUserStatus;
+            _updateUser = updateUser;
+            _getUserById = getUserById;
         }
 
         [HttpGet]
@@ -39,6 +45,18 @@ namespace MateHR.Api.Controllers.v1
 
             return Ok(users);
         }
+        [HttpGet("{id:guid}")]
+        [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<UserResponse>> GetById(
+            Guid id,
+            CancellationToken cancellationToken)
+        {
+            var user = await _getUserById.ExecuteAsync(id, cancellationToken);
+            return Ok(user);
+        }
 
         [HttpPost]
         [ProducesResponseType(typeof(UserResponse), StatusCodes.Status201Created)]
@@ -52,8 +70,22 @@ namespace MateHR.Api.Controllers.v1
         {
             var created = await _createUser.ExecuteAsync(request, cancellationToken);
 
-            return Created($"/api/v1/auth/me", created);
+            return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
         }
+        [HttpPut("{id:guid}")]
+        [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<UserResponse>> Update(
+            Guid id,
+            [FromBody] UpdateUserRequest request,
+            CancellationToken cancellationToken)
+        {
+            var updated = await _updateUser.ExecuteAsync(id, request, cancellationToken);
+            return Ok(updated);
+        }
+
 
         [HttpPatch("{id:guid}/status")]
         [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]

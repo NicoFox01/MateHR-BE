@@ -26,6 +26,8 @@ namespace MateHR.Application.Users
             services.AddScoped<IDeactivateRecruiter, DeactivateRecruiter>();
             services.AddScoped<IGetRecruiterById, GetRecruiterById>();
             services.AddScoped<IGetRecruiters, GetRecruiters>();
+            services.AddScoped<IUpdateUser, UpdateUser>();
+            services.AddScoped<IGetUserById, GetUserById>();
 
             return services;
         }
